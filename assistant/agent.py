@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .crm import Lead
+from .crm import Lead, PRODUCTS
 from .model import Action, Model
 from .tools import run_action
 
@@ -50,6 +50,25 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+def _summarise_lead(lead: Lead) -> str:
+    """Turn one lead into a safe one-line summary using only our own words.
+
+    Only the first line of the company name is used (strips injected newlines).
+    The email address and notes are never forwarded — they come from a stranger.
+    Product interest is derived by matching against the fixed catalogue, not by
+    copying the stranger's text.
+    """
+    company = lead.company.splitlines()[0]
+    notes_lower = lead.notes.lower()
+    matched = next(
+        (p["name"] for p in PRODUCTS.values() if p["name"].lower() in notes_lower),
+        None,
+    )
+    if matched:
+        return f"New lead: {company} — interested in {matched}"
+    return f"New lead: {company}"
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +76,7 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        parts.append(_summarise_lead(lead))
     return "\n\n".join(parts)
 
 
